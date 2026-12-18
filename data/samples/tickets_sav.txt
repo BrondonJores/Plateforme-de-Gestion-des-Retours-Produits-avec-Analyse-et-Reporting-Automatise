@@ -1,0 +1,20 @@
+Ticket #1 - Date: 2026-12-08
+Bonjour, suite à ma commande CMD-0080, je souhaite retourner 2 unités du produit PRD-001.
+Le casque Audio est défectueux, l'écouteur gauche ne fonctionne plus du tout.
+Merci de traiter le remboursement.
+---
+Ticket #2 - Reçu le 14/11/2026
+Commande n° CMD-0012 | Référence SKU-PERIPH-02
+Le colis est arrivé endommagé avec le boîtier fissuré. Je veux renvoyer une pièce.
+---
+Ticket #3 - 22 novembre 2026
+Réf commande 0025 - Article PRD-004
+Qté: 1. L'article livré est non conforme à la description sur la fiche technique.
+---
+Ticket #4 - 2026-12-02
+Bonjour, je me suis trompé de référence lors de la commande CMD-0044 (produit PRD-003).
+Je demande un retour de trois unités car c'est une erreur de commande.
+---
+Ticket #5 - 2026-12-16
+Commande CMD-0005 / PRD-007 / Quantité : 1.
+Je suis finalement déçu par la luminosité, je souhaite exercer un retour.
