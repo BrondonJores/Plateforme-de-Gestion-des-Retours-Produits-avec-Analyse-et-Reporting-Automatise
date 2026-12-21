@@ -5,7 +5,13 @@ import streamlit as st
 from retours_platform.config import DEFAULT_DB_PATH
 from retours_platform.infrastructure import RetoursRepository, seed_database
 from retours_platform.ui.theme import inject_modern_css
-from retours_platform.ui.views.dashboard import render_dashboard
+from retours_platform.ui.views import (
+    render_dashboard,
+    render_exports_view,
+    render_extraction_view,
+    render_formal_view,
+    render_management_view,
+)
 
 
 def _get_repository() -> RetoursRepository:
@@ -73,8 +79,14 @@ def main() -> None:
 
     if page == "📊 Tableau de bord":
         render_dashboard(products, sales, returns)
-    else:
-        st.info(f"Vue '{page}' prête pour le Commit 10.")
+    elif page == "📦 Ventes & Retours":
+        render_management_view(repo, config, sales, returns)
+    elif page == "📝 Extraction SAV":
+        render_extraction_view(repo, sales)
+    elif page == "🧮 Calcul Formel":
+        render_formal_view(sales, returns)
+    elif page == "📤 Exportation & Rapports":
+        render_exports_view(products, sales, returns)
 
 
 if __name__ == "__main__":
