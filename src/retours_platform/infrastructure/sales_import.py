@@ -1,9 +1,10 @@
 """Import contrôlé des ventes depuis CSV ou Excel."""
 
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime
 from io import BytesIO
 from pathlib import Path
+from typing import Any
 
 import pandas as pd
 
@@ -25,6 +26,60 @@ class SaleImportPreview:
     sales: list[Sale]
     errors: list[str]
     duplicate_sale_ids: list[str]
+
+
+def _clean_text(value: Any) -> str:
+    """Convertit une cellule pandas en texte propre, en traitant NaN/None comme vide."""
+    if pd.isna(value):
+        return ""
+    return str(value).strip()
+
+
+def _parse_sale_date(value: Any) -> date | None:
+    """Parse une date ISO (YYYY-MM-DD) ou un objet date/datetime/Timestamp Excel."""
+    if pd.isna(value):
+        return None
+    if isinstance(value, datetime):
+        return value.date()
+    if isinstance(value, date):
+        return value
+    raw = str(value).strip()
+    if not raw:
+        return None
+    # Gère aussi les horodatages produits par Excel/pandas du type "2026-12-30 00:00:00".
+    if " " in raw or "T" in raw:
+        try:
+            return datetime.fromisoformat(raw.replace("Z", "+00:00")).date()
+        except ValueError:
+            pass
+    try:
+        return date.fromisoformat(raw)
+    except ValueError:
+        return None
+
+
+def _parse_positive_int(value: Any) -> int | None:
+    """Parse un entier strictement positif sans tronquer silencieusement les décimaux."""
+    if pd.isna(value) or isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value if value > 0 else None
+    if isinstance(value, float):
+        if not value.is_integer():
+            return None
+        parsed = int(value)
+        return parsed if parsed > 0 else None
+    raw = str(value).strip().replace(",", ".")
+    if not raw:
+        return None
+    try:
+        as_float = float(raw)
+    except ValueError:
+        return None
+    if not as_float.is_integer():
+        return None
+    parsed = int(as_float)
+    return parsed if parsed > 0 else None
 
 
 def sales_import_template_csv() -> bytes:
@@ -81,15 +136,15 @@ def preview_sales_import(
 
     for row_number, row in frame.iterrows():
         line_number = int(row_number) + 2
-        sale_id = str(row["sale_id"]).strip()
-        customer_name = str(row["customer_name"]).strip()
-        customer_email = str(row["customer_email"]).strip()
-        product_id = str(row["product_id"]).strip()
+        sale_id = _clean_text(row["sale_id"])
+        customer_name = _clean_text(row["customer_name"])
+        customer_email = _clean_text(row["customer_email"])
+        product_id = _clean_text(row["product_id"])
 
         if not all((sale_id, customer_name, customer_email, product_id)):
             errors.append(f"Ligne {line_number} : champs obligatoires vides.")
             continue
-        if sale_id in existing_sales or sale_id in duplicate_ids:
+        if sale_id in existing_sales:
             if sale_id not in duplicate_ids:
                 duplicate_ids.append(sale_id)
             continue
@@ -97,19 +152,16 @@ def preview_sales_import(
             errors.append(f"Ligne {line_number} : produit inconnu '{product_id}'.")
             continue
 
-        try:
-            sale_date = date.fromisoformat(str(row["sale_date"]).strip())
-        except (TypeError, ValueError):
+        sale_date = _parse_sale_date(row["sale_date"])
+        if sale_date is None:
             errors.append(f"Ligne {line_number} : date de vente invalide.")
             continue
 
-        try:
-            quantity = int(row["quantity"])
-        except (TypeError, ValueError):
-            errors.append(f"Ligne {line_number} : quantité invalide.")
-            continue
-        if quantity <= 0:
-            errors.append(f"Ligne {line_number} : quantité strictement positive requise.")
+        quantity = _parse_positive_int(row["quantity"])
+        if quantity is None:
+            errors.append(
+                f"Ligne {line_number} : quantité invalide (entier strictement positif requis)."
+            )
             continue
 
         product = products[product_id]
@@ -131,7 +183,17 @@ def preview_sales_import(
                 lines=[line],
             )
         else:
-            sales_by_id[sale_id].lines.append(line)
+            existing = sales_by_id[sale_id]
+            if (
+                existing.customer_name != customer_name
+                or existing.customer_email != customer_email
+                or existing.sale_date != sale_date
+            ):
+                errors.append(
+                    f"Ligne {line_number} : métadonnées incohérentes pour la vente '{sale_id}'."
+                )
+                continue
+            existing.lines.append(line)
 
     sales = list(sales_by_id.values())
     for sale in sales:
@@ -142,7 +204,7 @@ def preview_sales_import(
 
 
 def import_sales_preview(repo: RetoursRepository, preview: SaleImportPreview) -> tuple[int, int]:
-    """Importe atomiquement les ventes validées d'un aperçu."""
+    """Importe les ventes validées d'un aperçu sans erreur."""
     if preview.errors:
         raise ValueError("Corrigez les erreurs du fichier avant l'import.")
     imported = 0
