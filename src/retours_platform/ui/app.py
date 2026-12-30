@@ -119,11 +119,16 @@ def main() -> None:
             st.rerun()
 
         render_sidebar_section("Jeu de données")
+        confirm_reset = st.checkbox(
+            "Je confirme l'effacement des données réelles",
+            key="confirm_reset_seed",
+        )
         if st.button(
             "Réinitialiser (80 / 25)",
             key="btn_reset_seed",
             icon=":material/refresh:",
             use_container_width=True,
+            disabled=not confirm_reset,
         ):
             seed_database(repo, force=True)
             st.success("Jeu de données réinitialisé.")

@@ -10,6 +10,7 @@ from retours_platform.config import PlatformConfig
 from retours_platform.domain import (
     DomainValidationError,
     InvalidTransitionError,
+    Product,
     QuantityExceededError,
     ReturnReason,
     ReturnRequest,
@@ -20,7 +21,12 @@ from retours_platform.domain import (
     create_validated_return,
     remaining_returnable_quantity,
 )
-from retours_platform.infrastructure import RetoursRepository
+from retours_platform.infrastructure import (
+    RetoursRepository,
+    import_sales_preview,
+    preview_sales_import,
+    sales_import_template_csv,
+)
 from retours_platform.ui.components import (
     render_page_header,
     render_section_title,
@@ -169,11 +175,13 @@ def render_management_view(
         icon="fa-solid fa-boxes-stacked",
     )
 
-    tab_new, tab_workflow, tab_sales = st.tabs(
+    tab_new, tab_workflow, tab_products, tab_sales, tab_import = st.tabs(
         [
             "Enregistrer un retour",
             "Workflow & Transitions",
-            "Catalogue des Ventes (80)",
+            "Catalogue Produits",
+            "Ajouter une vente",
+            "Importer des ventes",
         ]
     )
 
@@ -387,6 +395,212 @@ def render_management_view(
                         st.rerun()
                     except (DomainValidationError, InvalidTransitionError) as exc:
                         st.error(str(exc))
+
+    with tab_products:
+        with st.container(border=True):
+            render_section_title("Créer ou mettre à jour un produit", icon="fa-solid fa-tag")
+            products = repo.list_products()
+            p1, p2 = st.columns(2)
+            with p1:
+                product_id = st.text_input("ID produit", value="PRD-011", key="new_product_id")
+                sku = st.text_input("SKU", value="", key="new_product_sku")
+                category = st.text_input("Catégorie", value="", key="new_product_category")
+            with p2:
+                name = st.text_input("Nom", value="", key="new_product_name")
+                unit_price = st.number_input(
+                    "Prix unitaire (EUR)",
+                    min_value=0.01,
+                    value=0.01,
+                    step=1.0,
+                    key="new_product_price",
+                )
+            if st.button("Enregistrer le produit", type="primary", icon=":material/save:"):
+                try:
+                    product = Product(
+                        id=product_id.strip(),
+                        sku=sku.strip(),
+                        name=name.strip(),
+                        category=category.strip(),
+                        unit_price=float(unit_price),
+                    )
+                    repo.save_product(product)
+                    st.success(f"Produit **{product.id}** enregistré.")
+                    st.rerun()
+                except Exception as exc:
+                    st.error(f"Produit invalide : {exc}")
+
+        if products:
+            st.dataframe(
+                pd.DataFrame(
+                    [
+                        {
+                            "ID": p.id,
+                            "SKU": p.sku,
+                            "Nom": p.name,
+                            "Catégorie": p.category,
+                            "Prix (EUR)": p.unit_price,
+                        }
+                        for p in products
+                    ]
+                ),
+                use_container_width=True,
+                hide_index=True,
+            )
+
+    with tab_sales:
+        with st.container(border=True):
+            render_section_title("Nouvelle vente", icon="fa-solid fa-cart-plus")
+            products = repo.list_products()
+            if not products:
+                st.warning("Ajoutez au moins un produit avant de créer une vente.")
+            else:
+                c1, c2, c3 = st.columns(3)
+                with c1:
+                    sale_id = st.text_input(
+                        "Référence vente",
+                        value=repo.next_sale_id(),
+                        key="new_sale_id",
+                    )
+                with c2:
+                    customer_name = st.text_input("Client", key="new_sale_customer")
+                with c3:
+                    customer_email = st.text_input("Email client", key="new_sale_email")
+                sale_date = st.date_input("Date de vente", value=date.today(), key="new_sale_date")
+
+                line_count = st.number_input(
+                    "Nombre de lignes",
+                    min_value=1,
+                    max_value=20,
+                    value=1,
+                    step=1,
+                    key="new_sale_line_count",
+                )
+                lines: list[SaleLine] = []
+                for index in range(int(line_count)):
+                    a, b, c = st.columns([3, 1, 2])
+                    with a:
+                        product = st.selectbox(
+                            f"Produit de la ligne {index + 1}",
+                            options=products,
+                            format_func=lambda p: f"{p.id} - {p.name}",
+                            key=f"new_sale_product_{index}",
+                        )
+                    with b:
+                        quantity = st.number_input(
+                            "Quantité",
+                            min_value=1,
+                            value=1,
+                            step=1,
+                            key=f"new_sale_quantity_{index}",
+                        )
+                    with c:
+                        unit_price = st.number_input(
+                            "Prix unitaire (EUR)",
+                            min_value=0.01,
+                            value=float(product.unit_price),
+                            step=1.0,
+                            key=f"new_sale_price_{index}",
+                        )
+                    lines.append(
+                        SaleLine(
+                            id=f"{sale_id.strip()}-L{index + 1}",
+                            sale_id=sale_id.strip(),
+                            product_id=product.id,
+                            product_name=product.name,
+                            quantity=int(quantity),
+                            unit_price=float(unit_price),
+                        )
+                    )
+
+                if st.button("Créer la vente", type="primary", icon=":material/add_shopping_cart:"):
+                    if repo.get_sale(sale_id.strip()) is not None:
+                        st.error("Cette référence de vente existe déjà.")
+                    elif not customer_name.strip() or len(customer_email.strip()) < 3:
+                        st.error("Le nom du client et son email sont obligatoires.")
+                    else:
+                        try:
+                            sale = Sale(
+                                id=sale_id.strip(),
+                                customer_name=customer_name.strip(),
+                                customer_email=customer_email.strip(),
+                                sale_date=sale_date,
+                                lines=lines,
+                            )
+                            repo.save_sale(sale)
+                            st.success(f"Vente **{sale.id}** créée avec {len(lines)} ligne(s).")
+                            st.rerun()
+                        except Exception as exc:
+                            st.error(f"Vente invalide : {exc}")
+
+    with tab_import:
+        with st.container(border=True):
+            render_section_title("Importer un fichier de ventes", icon="fa-solid fa-file-import")
+            st.download_button(
+                "Télécharger le modèle CSV",
+                data=sales_import_template_csv(),
+                file_name="modele_import_ventes.csv",
+                mime="text/csv",
+                icon=":material/download:",
+            )
+            uploaded = st.file_uploader(
+                "Fichier ventes (.csv, .xlsx)",
+                type=["csv", "xlsx"],
+                key="sales_import_file",
+            )
+            if uploaded is not None:
+                preview = preview_sales_import(
+                    repo,
+                    uploaded.getvalue(),
+                    uploaded.name,
+                )
+                st.session_state["sales_import_preview"] = preview
+
+                if preview.errors:
+                    st.error("Erreurs détectées :")
+                    for error in preview.errors:
+                        st.markdown(f"- {error}")
+                if preview.duplicate_sale_ids:
+                    st.warning(
+                        "Ventes existantes ignorées : "
+                        + ", ".join(preview.duplicate_sale_ids)
+                    )
+                if preview.sales:
+                    preview_rows = []
+                    for sale in preview.sales:
+                        for line in sale.lines:
+                            preview_rows.append(
+                                {
+                                    "Vente": sale.id,
+                                    "Date": sale.sale_date.isoformat(),
+                                    "Client": sale.customer_name,
+                                    "Email": sale.customer_email,
+                                    "Produit": line.product_id,
+                                    "Qté": line.quantity,
+                                    "Prix (EUR)": line.unit_price,
+                                }
+                            )
+                    st.dataframe(
+                        pd.DataFrame(preview_rows),
+                        use_container_width=True,
+                        hide_index=True,
+                    )
+
+                preview_ready = bool(preview.sales) and not preview.errors
+                if st.button(
+                    "Importer les ventes validées",
+                    type="primary",
+                    disabled=not preview_ready,
+                    icon=":material/upload:",
+                ):
+                    try:
+                        imported, duplicates = import_sales_preview(repo, preview)
+                        st.success(
+                            f"{imported} vente(s) importée(s) ; "
+                            f"{duplicates} vente(s) existante(s) ignorée(s)."
+                        )
+                        st.rerun()
+                    except Exception as exc:
+                        st.error(f"Import annulé : {exc}")
 
     with tab_sales:
         rows = []
