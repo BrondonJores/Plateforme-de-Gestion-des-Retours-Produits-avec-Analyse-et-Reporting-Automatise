@@ -134,52 +134,54 @@ def render_extraction_view(repo: RetoursRepository, sales: list[Sale]) -> None:
                 else:
                     matched_line = matching_lines[0]
 
-                if matched_line is None:
-                    st.stop()
-                c_a, c_b, c_c = st.columns(3)
-                with c_a:
-                    qty_val = st.number_input(
-                        "Quantité confirmée",
-                        min_value=1,
-                        max_value=matched_line.quantity,
-                        value=min(extracted.quantity or 1, matched_line.quantity),
-                    )
-                with c_b:
-                    date_val = st.date_input(
-                        "Date confirmée",
-                        value=max(extracted.request_date or date.today(), matched_sale.sale_date),
-                        min_value=matched_sale.sale_date,
-                    )
-                with c_c:
-                    reasons = list(ReturnReason)
-                    default_idx = reasons.index(extracted.suggested_reason)
-                    reason_val = st.selectbox(
-                        "Motif confirmé",
-                        options=reasons,
-                        index=default_idx,
-                        format_func=lambda r: r.value,
-                    )
+                if matched_line is not None:
+                    c_a, c_b, c_c = st.columns(3)
+                    with c_a:
+                        qty_val = st.number_input(
+                            "Quantité confirmée",
+                            min_value=1,
+                            max_value=matched_line.quantity,
+                            value=min(extracted.quantity or 1, matched_line.quantity),
+                        )
+                    with c_b:
+                        date_val = st.date_input(
+                            "Date confirmée",
+                            value=max(
+                                extracted.request_date or date.today(),
+                                matched_sale.sale_date,
+                            ),
+                            min_value=matched_sale.sale_date,
+                        )
+                    with c_c:
+                        reasons = list(ReturnReason)
+                        default_idx = reasons.index(extracted.suggested_reason)
+                        reason_val = st.selectbox(
+                            "Motif confirmé",
+                            options=reasons,
+                            index=default_idx,
+                            format_func=lambda r: r.value,
+                        )
 
-                if st.button(
-                    "Enregistrer ce retour extrait",
-                    type="primary",
-                    icon=":material/save:",
-                ):
-                    try:
-                        created = repo.submit_return(
-                            sale_id=matched_sale.id,
-                            sale_line_id=matched_line.id,
-                            quantity=int(qty_val),
-                            request_date=date_val,
-                            reason=reason_val,
-                            notes=f"Extrait automatiquement : {raw_text[:120]}",
-                        )
-                        st.success(
-                            f"Retour **{created.id}** créé ({created.status.value}) sur "
-                            f"{matched_sale.id} / {matched_line.id}."
-                        )
-                    except DomainValidationError as exc:
-                        st.error(str(exc))
+                    if st.button(
+                        "Enregistrer ce retour extrait",
+                        type="primary",
+                        icon=":material/save:",
+                    ):
+                        try:
+                            created = repo.submit_return(
+                                sale_id=matched_sale.id,
+                                sale_line_id=matched_line.id,
+                                quantity=int(qty_val),
+                                request_date=date_val,
+                                reason=reason_val,
+                                notes=f"Extrait automatiquement : {raw_text[:120]}",
+                            )
+                            st.success(
+                                f"Retour **{created.id}** créé ({created.status.value}) sur "
+                                f"{matched_sale.id} / {matched_line.id}."
+                            )
+                        except DomainValidationError as exc:
+                            st.error(str(exc))
 
     if sample_blocks and "---" in raw_text:
         with st.container(border=True):
