@@ -105,15 +105,37 @@ def render_extraction_view(repo: RetoursRepository, sales: list[Sale]) -> None:
             if matched_sale is None:
                 st.warning(f"La commande '{extracted.order_ref}' n'existe pas dans la base.")
             else:
-                matched_line = next(
-                    (
-                        line
-                        for line in matched_sale.lines
-                        if extracted.product_ref is None
-                        or line.product_id == extracted.product_ref
-                    ),
-                    matched_sale.lines[0],
-                )
+                matching_lines = [
+                    line
+                    for line in matched_sale.lines
+                    if extracted.product_ref is not None
+                    and line.product_id == extracted.product_ref
+                ]
+                if extracted.product_ref is None:
+                    st.warning(
+                        "Produit non détecté dans le ticket. Sélectionnez explicitement "
+                        "la ligne de commande avant l'enregistrement."
+                    )
+                    matched_line = st.selectbox(
+                        "Ligne de commande à retourner",
+                        options=matched_sale.lines,
+                        format_func=lambda line: (
+                            f"{line.id} | {line.product_id} - {line.product_name} "
+                            f"(qté : {line.quantity})"
+                        ),
+                        key="extracted_sale_line",
+                    )
+                elif not matching_lines:
+                    st.error(
+                        f"Produit '{extracted.product_ref}' absent de la commande "
+                        f"{matched_sale.id}. L'enregistrement est bloqué."
+                    )
+                    matched_line = None
+                else:
+                    matched_line = matching_lines[0]
+
+                if matched_line is None:
+                    st.stop()
                 c_a, c_b, c_c = st.columns(3)
                 with c_a:
                     qty_val = st.number_input(

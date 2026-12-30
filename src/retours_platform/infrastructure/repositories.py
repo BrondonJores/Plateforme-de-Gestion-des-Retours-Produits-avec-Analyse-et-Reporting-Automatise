@@ -162,6 +162,11 @@ class RetoursRepository:
                 ],
             )
 
+    def save_product(self, product: Product) -> Product:
+        """Crée ou met à jour un produit du catalogue."""
+        self.upsert_products([product])
+        return product
+
     def list_products(self) -> list[Product]:
         """Retourne l'ensemble des produits triés par identifiant."""
         with self._connection() as conn:
@@ -252,6 +257,32 @@ class RetoursRepository:
             )
             for row in sale_rows
         ]
+
+    def next_sale_id(self) -> str:
+        """Calcule le prochain identifiant séquentiel au format CMD-XXXX."""
+        with self._connection() as conn:
+            rows = conn.execute("SELECT id FROM sales").fetchall()
+        max_num = 0
+        for row in rows:
+            raw_id: str = row["id"]
+            if raw_id.startswith("CMD-"):
+                suffix = raw_id[4:]
+                if suffix.isdigit():
+                    max_num = max(max_num, int(suffix))
+        return f"CMD-{max_num + 1:04d}"
+
+    def next_sale_line_id(self) -> str:
+        """Calcule le prochain identifiant séquentiel au format SL-XXXX."""
+        with self._connection() as conn:
+            rows = conn.execute("SELECT id FROM sale_lines").fetchall()
+        max_num = 0
+        for row in rows:
+            raw_id: str = row["id"]
+            if raw_id.startswith("SL-"):
+                suffix = raw_id[4:]
+                if suffix.isdigit():
+                    max_num = max(max_num, int(suffix))
+        return f"SL-{max_num + 1:04d}"
 
     def get_sale(self, sale_id: str) -> Sale | None:
         """Retourne une vente complète par identifiant ou None."""
